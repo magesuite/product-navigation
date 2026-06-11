@@ -49,20 +49,34 @@ define(['jquery', 'jquery-ui-modules/widget'], function($) {
             this._makeReady();
         },
 
+        _normalizeUrl: function (url) {
+            return url
+                .split("?")[0]
+                .split("#")[0]
+                .replace(/\/$/, "")
+                .split("/")
+                .filter(Boolean)
+                .pop();
+        },
+
         _getCategoryInfo: function(currentUrl) {
             var stringified,
                 parsed,
                 empty = { url: '', products: [] },
-                currentProductPathname = currentUrl.split("/").pop(),
                 productPosition;
 
             try {
                 stringified = localStorage.getItem(this.options.storageKey);
                 parsed = stringified ? JSON.parse(stringified) : empty;
-                productPosition = parsed.products.indexOf(parsed.products.find(element => element.includes(currentProductPathname)));
+
+                const currentProductPathname = this._normalizeUrl(currentUrl);
+
+                productPosition = parsed.products.findIndex(element =>
+                    this._normalizeUrl(element) === currentProductPathname
+                );
 
                 if (productPosition !== -1) {
-                    return {parsed, productPosition};
+                    return { parsed, productPosition };
                 }
             } catch (error) {
                 /* Access to localStorage or JSON parsing error. */
