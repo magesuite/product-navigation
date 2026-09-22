@@ -25,6 +25,7 @@ define(['jquery', 'jquery-ui-modules/widget'], function($) {
             this._currentUrl = window.location.href;
 
             categoryInfo = this._getCategoryInfo(this._currentUrl);
+            this._collectedProducts = categoryInfo.parsed ? categoryInfo.parsed.products : [];
             previousProducts = this._getPreviousProducts(categoryInfo.parsed, categoryInfo.productPosition);
             nextProducts = this._getNextProducts(categoryInfo.parsed, categoryInfo.productPosition);
 
@@ -46,17 +47,44 @@ define(['jquery', 'jquery-ui-modules/widget'], function($) {
                 this._enableNext(nextProducts.shift());
             }
 
+            this._watchFragmentNavigation();
             this._makeReady();
         },
 
         _normalizeUrl: function (url) {
-            return url
-                .split("?")[0]
-                .split("#")[0]
-                .replace(/\/$/, "")
-                .split("/")
-                .filter(Boolean)
-                .pop();
+            const [address, ...fragment] = url.split('#');
+
+            const pathname =
+                address
+                    .split('?')[0]
+                    .replace(/\/$/, '')
+                    .split('/')
+                    .filter(Boolean)
+                    .pop() || '';
+
+            return fragment.length ? pathname + '#' + fragment.join('#') : pathname;
+        },
+
+        _getPathname: function (url) {
+            return this._normalizeUrl(url).split('#')[0];
+        },
+
+        _findProductPosition: function (products, currentUrl) {
+            const currentProductUrl = this._normalizeUrl(currentUrl);
+
+            const position = products.findIndex(
+                productUrl => this._normalizeUrl(productUrl) === currentProductUrl
+            );
+
+            if (position !== -1) {
+                return position;
+            }
+
+            const currentProductPathname = this._getPathname(currentUrl);
+
+            return products.findIndex(
+                productUrl => this._getPathname(productUrl) === currentProductPathname
+            );
         },
 
         _getCategoryInfo: function(currentUrl) {
@@ -69,11 +97,7 @@ define(['jquery', 'jquery-ui-modules/widget'], function($) {
                 stringified = localStorage.getItem(this.options.storageKey);
                 parsed = stringified ? JSON.parse(stringified) : empty;
 
-                const currentProductPathname = this._normalizeUrl(currentUrl);
-
-                productPosition = parsed.products.findIndex(element =>
-                    this._normalizeUrl(element) === currentProductPathname
-                );
+                productPosition = this._findProductPosition(parsed.products, currentUrl);
 
                 if (productPosition !== -1) {
                     return { parsed, productPosition };
@@ -101,7 +125,6 @@ define(['jquery', 'jquery-ui-modules/widget'], function($) {
             }
 
             var products = parsed.products,
-                currentIndex = products.indexOf(this._currentUrl),
                 categoryHasProduct = position !== -1,
                 nextProducts = categoryHasProduct
                     ? products.slice(position + 1)
@@ -143,12 +166,36 @@ define(['jquery', 'jquery-ui-modules/widget'], function($) {
                         return;
                     }
 
+                    var allProducts = categoryInfo.products.concat(products);
+
                     this._saveCategoryInfo({
                         url: nextPageUrl,
-                        products: categoryInfo.products.concat(products),
+                        products: allProducts,
                     });
+
+                    this._enableFetchedNext(allProducts);
                 }.bind(this)
             );
+        },
+
+        _enableFetchedNext: function(products) {
+            if (!this.options.showNavigation) {
+                return;
+            }
+
+            var $link = $(this.options.nextLinkSelector);
+
+            if ($link.parent('li').hasClass(this.options.activeListElClass)) {
+                return;
+            }
+
+            var position = this._findProductPosition(products, window.location.href);
+
+            if (position === -1 || position + 1 >= products.length) {
+                return;
+            }
+
+            this._enableNext(products[position + 1]);
         },
 
         _getBackUrl: function(categoryInfo, previousProducts, nextProducts) {
@@ -162,6 +209,8 @@ define(['jquery', 'jquery-ui-modules/widget'], function($) {
         },
 
         _saveCategoryInfo: function(categoryInfo) {
+            this._collectedProducts = categoryInfo.products;
+
             localStorage.setItem(
                 this.options.storageKey,
                 JSON.stringify(categoryInfo)
@@ -196,6 +245,29 @@ define(['jquery', 'jquery-ui-modules/widget'], function($) {
 
         _enableLink: function($link, url) {
             $link.attr('href', url).parent('li').addClass(this.options.activeListElClass);
+        },
+
+        _watchFragmentNavigation: function() {
+            if (!this._collectedProducts.length) {
+                return;
+            }
+
+            $(window).on(
+                'hashchange',
+                function() {
+                    if (this._isCollectedProductUrl(this._collectedProducts, window.location.href)) {
+                        window.location.reload();
+                    }
+                }.bind(this)
+            );
+        },
+
+        _isCollectedProductUrl: function(products, url) {
+            const currentProductUrl = this._normalizeUrl(url);
+
+            return products.some(
+                productUrl => this._normalizeUrl(productUrl) === currentProductUrl
+            );
         },
 
         _prefetchLink: function(url) {
